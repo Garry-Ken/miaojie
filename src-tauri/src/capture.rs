@@ -3,6 +3,7 @@ use std::{fs, path::Path, path::PathBuf, sync::Mutex};
 use tauri::{AppHandle, Manager};
 
 use crate::overlay;
+use crate::windetect::{self, WinRect};
 
 fn estr<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
@@ -44,8 +45,16 @@ pub struct MonitorInfo {
     pub image_path: String,
 }
 
+#[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionData {
+    pub monitors: Vec<MonitorInfo>,
+    /// 冻结时刻的可吸附窗口(z 序前到后,全局逻辑坐标)
+    pub windows: Vec<WinRect>,
+}
+
 #[derive(Default)]
-pub struct CaptureSession(pub Mutex<Vec<MonitorInfo>>);
+pub struct CaptureSession(pub Mutex<SessionData>);
 
 #[link(name = "CoreGraphics", kind = "framework")]
 extern "C" {
@@ -133,7 +142,11 @@ fn trigger_capture_now(app: &AppHandle) {
     match grab_all() {
         Ok(infos) => {
             dlog(&format!("trigger: 抓到 {} 屏,开遮罩", infos.len()));
-            *app.state::<CaptureSession>().0.lock().unwrap() = infos.clone();
+            let windows = windetect::list_windows();
+            *app.state::<CaptureSession>().0.lock().unwrap() = SessionData {
+                monitors: infos.clone(),
+                windows,
+            };
             overlay::show_overlays(app, infos);
         }
         Err(e) => dlog(&format!("抓屏失败: {e}")),
@@ -179,8 +192,14 @@ fn grab_all() -> Result<Vec<MonitorInfo>, String> {
 }
 
 #[tauri::command]
-pub fn get_capture_session(state: tauri::State<CaptureSession>) -> Vec<MonitorInfo> {
+pub fn get_capture_session(state: tauri::State<CaptureSession>) -> SessionData {
     state.0.lock().unwrap().clone()
+}
+
+#[tauri::command]
+pub fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+    app.clipboard().write_text(text).map_err(estr)
 }
 
 #[derive(Deserialize)]
@@ -191,8 +210,36 @@ pub struct RectF {
     pub h: f64,
 }
 
-/// 完成截图:png_base64 为空(无标注)时从冻结帧按物理像素裁剪;
-/// 有标注时前端传 canvas 合成好的成品。action: "copy" | "save"
+pub fn session_monitor(app: &AppHandle, monitor_index: usize) -> Result<MonitorInfo, String> {
+    let st = app.state::<CaptureSession>();
+    let g = st.0.lock().unwrap();
+    g.monitors
+        .iter()
+        .find(|m| m.index == monitor_index)
+        .cloned()
+        .ok_or_else(|| "截图会话不存在".into())
+}
+
+/// 取最终成品 PNG:前端传了合成图(base64)就用它,否则从冻结帧按物理像素裁剪
+pub fn resolve_png(
+    app: &AppHandle,
+    monitor_index: usize,
+    rect: &RectF,
+    png_base64: Option<String>,
+) -> Result<Vec<u8>, String> {
+    use base64::Engine;
+    match png_base64 {
+        Some(b) if !b.is_empty() => base64::engine::general_purpose::STANDARD
+            .decode(b)
+            .map_err(estr),
+        _ => {
+            let info = session_monitor(app, monitor_index)?;
+            crop_frozen(&info, rect)
+        }
+    }
+}
+
+/// 完成截图:action: "copy" | "save"
 #[tauri::command]
 pub fn finish_capture(
     app: AppHandle,
@@ -201,29 +248,14 @@ pub fn finish_capture(
     action: String,
     png_base64: Option<String>,
 ) -> Result<String, String> {
-    use base64::Engine;
-    let bytes = match png_base64 {
-        Some(b) if !b.is_empty() => base64::engine::general_purpose::STANDARD
-            .decode(b)
-            .map_err(estr)?,
-        _ => {
-            let info = {
-                let st = app.state::<CaptureSession>();
-                let g = st.0.lock().unwrap();
-                g.iter()
-                    .find(|m| m.index == monitor_index)
-                    .cloned()
-                    .ok_or("截图会话不存在")?
-            };
-            crop_frozen(&info, &rect)?
-        }
-    };
+    let bytes = resolve_png(&app, monitor_index, &rect, png_base64)?;
     let mut out = String::new();
     match action.as_str() {
-        "copy" => copy_png(&app, &bytes)?,
+        "copy" => copy_png_bytes(&app, &bytes)?,
         "save" => out = save_png_file(&app, &bytes)?,
         _ => return Err(format!("未知动作 {action}")),
     }
+    crate::history::record(&app, &bytes);
     overlay::close_overlays(&app);
     Ok(out)
 }
@@ -249,7 +281,7 @@ fn encode_png(img: &image::RgbaImage) -> Result<Vec<u8>, String> {
     Ok(buf)
 }
 
-fn copy_png(app: &AppHandle, png: &[u8]) -> Result<(), String> {
+pub fn copy_png_bytes(app: &AppHandle, png: &[u8]) -> Result<(), String> {
     use tauri_plugin_clipboard_manager::ClipboardExt;
     let img = tauri::image::Image::from_bytes(png).map_err(estr)?;
     app.clipboard().write_image(&img).map_err(estr)

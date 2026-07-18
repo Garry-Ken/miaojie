@@ -19,6 +19,12 @@ export interface Rect {
 
 export type FinishAction = "copy" | "save";
 
+export interface SessionData {
+  monitors: MonitorInfo[];
+  /** 冻结时刻可吸附窗口,z 序前到后,全局逻辑坐标 */
+  windows: Rect[];
+}
+
 /* ───────── M2 标注编辑器 ───────── */
 
 export type Tool =

@@ -111,12 +111,14 @@ export default function EditToolbar(props: {
   onStyle: (s: ShapeStyle) => void;
   onUndo: () => void;
   onRedo: () => void;
+  onPin: () => void;
+  onOcr: () => void;
   onCancel: () => void;
   onSave: () => void;
   onCopy: () => void;
 }) {
   const { rect, winW, winH, tool, style, busy } = props;
-  const BAR_W = 486;
+  const BAR_W = 554;
   const BAR_H = 40;
   const SUB_H = tool ? 36 : 0;
   const GAP = 8;
@@ -192,6 +194,26 @@ export default function EditToolbar(props: {
           </svg>
         </IconBtn>
         <div className="mx-1 h-5 w-px bg-white/15" />
+        <IconBtn title="提取文字 / 二维码" disabled={busy} onClick={props.onOcr}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor">
+            <path
+              d="M2.5 5V3.5a1 1 0 011-1H5M11 2.5h2.5a1 1 0 011 1V5M14.5 11v2.5a1 1 0 01-1 1H11M5 14.5H3.5a1 1 0 01-1-1V11M5.2 10.5L8 5.5l2.8 5M6.2 9h3.6"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </IconBtn>
+        <IconBtn title="钉在屏幕上" disabled={busy} onClick={props.onPin}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor">
+            <path
+              d="M9.5 2.5l4 4-1.8.6-2.4 2.4.2 3L8 11 4.5 14.5M8 11L5 8l-3 .5 2.4-2.4.6-1.8"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </IconBtn>
         <IconBtn title="取消 (Esc)" disabled={busy} onClick={props.onCancel}>
           <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor">
             <path d="M4 4l8 8M12 4l-8 8" strokeWidth="1.7" strokeLinecap="round" />

@@ -15,7 +15,7 @@
         "label": "main",
         "title": "妙截",
         "width": 560,
-        "height": 500,
+        "height": 640,
         "resizable": false,
         "center": true,
         "visible": false
@@ -33,6 +33,7 @@
     "active": true,
     "targets": ["app", "dmg"],
     "icon": ["icons/icon.icns", "icons/icon.png"],
+    "resources": ["bin/mj-ocr"],
     "macOS": {
       "minimumSystemVersion": "12.3"
     }

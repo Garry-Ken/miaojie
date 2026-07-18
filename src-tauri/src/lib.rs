@@ -1,5 +1,43 @@
 mod capture;
+mod history;
 mod overlay;
+mod pin;
+mod vision;
+mod windetect;
+
+pub const DEFAULT_HOTKEY: &str = "ctrl+cmd+a";
+
+fn stored_hotkey(app: &AppHandle) -> String {
+    use tauri_plugin_store::StoreExt;
+    app.store("settings.json")
+        .ok()
+        .and_then(|s| s.get("hotkey"))
+        .and_then(|v| v.as_str().map(String::from))
+        .unwrap_or_else(|| DEFAULT_HOTKEY.into())
+}
+
+#[tauri::command]
+fn get_hotkey(app: AppHandle) -> String {
+    stored_hotkey(&app)
+}
+
+/// 重新注册全局快捷键;冲突/非法时报错并保持旧键
+#[tauri::command]
+fn set_hotkey(app: AppHandle, shortcut: String) -> Result<(), String> {
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+    use tauri_plugin_store::StoreExt;
+    let gs = app.global_shortcut();
+    let old = stored_hotkey(&app);
+    let _ = gs.unregister_all();
+    if let Err(e) = gs.register(shortcut.as_str()) {
+        let _ = gs.register(old.as_str());
+        return Err(format!("注册失败:{e}"));
+    }
+    let store = app.store("settings.json").map_err(|e| e.to_string())?;
+    store.set("hotkey", serde_json::json!(shortcut));
+    let _ = store.save();
+    Ok(())
+}
 
 use tauri::{
     menu::{MenuBuilder, MenuItemBuilder},
@@ -105,10 +143,11 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             {
-                use tauri_plugin_global_shortcut::{Builder as GsBuilder, ShortcutState};
+                use tauri_plugin_global_shortcut::{
+                    Builder as GsBuilder, GlobalShortcutExt, ShortcutState,
+                };
                 app.handle().plugin(
                     GsBuilder::new()
-                        .with_shortcuts(["ctrl+cmd+a"])?
                         .with_handler(|app, _shortcut, event| {
                             if event.state == ShortcutState::Pressed {
                                 capture::trigger_capture_delayed(app, 0);
@@ -116,6 +155,11 @@ pub fn run() {
                         })
                         .build(),
                 )?;
+                let hk = stored_hotkey(app.handle());
+                if let Err(e) = app.global_shortcut().register(hk.as_str()) {
+                    capture::dlog(&format!("快捷键 {hk} 注册失败: {e},回退默认"));
+                    let _ = app.global_shortcut().register(DEFAULT_HOTKEY);
+                }
             }
             build_tray(app.handle())?;
             #[cfg(debug_assertions)]
@@ -144,6 +188,14 @@ pub fn run() {
             capture::capture_now,
             capture::finish_capture,
             capture::cancel_capture,
+            capture::copy_text,
+            pin::pin_capture,
+            vision::ocr_capture,
+            history::list_history,
+            history::copy_history_item,
+            history::reveal_history,
+            get_hotkey,
+            set_hotkey,
         ])
         .build(tauri::generate_context!())
         .expect("error while building miaojie")

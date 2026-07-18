@@ -26,9 +26,11 @@ base64 = "0.22"
 xcap = "0.9"
 image = "0.25"
 
-# macOS:抬高遮罩窗 NSWindow 层级(break-bell 已验证模式)
+# macOS:抬高遮罩窗 NSWindow 层级(break-bell 已验证模式)+ 窗口列表检测
 [target.'cfg(target_os = "macos")'.dependencies]
 cocoa = "0.26"
+core-graphics = "0.24"
+core-foundation = "0.10"
 
 [profile.dev]
 strip = "debuginfo"

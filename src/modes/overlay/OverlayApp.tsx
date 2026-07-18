@@ -5,10 +5,12 @@ import type {
   FinishAction,
   MonitorInfo,
   Rect,
+  SessionData,
   Shape,
   ShapeStyle,
   Tool,
 } from "../../types";
+import Magnifier from "./Magnifier";
 import EditLayer, { makeMosaic } from "./editor/EditLayer";
 import EditToolbar from "./editor/EditToolbar";
 import TextInput from "./editor/TextInput";
@@ -112,6 +114,8 @@ export default function OverlayApp() {
     url: string;
   } | null>(null);
   const [hoverMove, setHoverMove] = useState(false);
+  const [windows, setWindows] = useState<Rect[]>([]);
+  const [toast, setToast] = useState<string | null>(null);
 
   const dragRef = useRef<DragState | null>(null);
   const imgRef = useRef<HTMLImageElement>(null);
@@ -188,10 +192,39 @@ export default function OverlayApp() {
     }
   }, []);
 
+  const windowsRef = useRef(windows);
+  windowsRef.current = windows;
+
   useEffect(() => {
     let dead = false;
-    invoke<MonitorInfo[]>("get_capture_session").then((list) => {
-      if (!dead) setInfo(list.find((m) => m.index === MY_IDX) ?? null);
+    invoke<SessionData>("get_capture_session").then((sd) => {
+      if (dead) return;
+      const inf = sd.monitors.find((m) => m.index === MY_IDX) ?? null;
+      setInfo(inf);
+      if (inf) {
+        // 全局坐标 → 本屏局部,并裁剪到屏内
+        setWindows(
+          sd.windows
+            .map((w) => ({ x: w.x - inf.x, y: w.y - inf.y, w: w.w, h: w.h }))
+            .filter(
+              (w) =>
+                w.x + w.w > 4 &&
+                w.y + w.h > 4 &&
+                w.x < inf.width - 4 &&
+                w.y < inf.height - 4,
+            )
+            .map((w) => {
+              const x = clamp(w.x, 0, inf.width);
+              const y = clamp(w.y, 0, inf.height);
+              return {
+                x,
+                y,
+                w: Math.min(w.x + w.w, inf.width) - x,
+                h: Math.min(w.y + w.h, inf.height) - y,
+              };
+            }),
+        );
+      }
     });
     const unClaim = listen<number>("mj-claim", (e) => {
       if (e.payload !== MY_IDX) {
@@ -213,6 +246,80 @@ export default function OverlayApp() {
     const img = imgRef.current;
     if (inf && img) setMosaic(makeMosaic(img, inf.width, inf.height));
   }, []);
+
+  const doPin = useCallback(async () => {
+    const r = rectRef.current;
+    const inf = infoRef.current;
+    if (!r || !inf || busyRef.current || r.w < 1 || r.h < 1) return;
+    setBusy(true);
+    try {
+      let pngBase64: string | null = null;
+      const shp = shapesRef.current;
+      if (shp.length > 0 && imgRef.current) {
+        pngBase64 = await exportSelection({
+          frozen: imgRef.current,
+          mosaicCanvas: mosaicRef.current?.canvas ?? null,
+          sel: r,
+          shapes: shp,
+          scaleFactor: inf.scaleFactor,
+        });
+      }
+      await invoke("pin_capture", {
+        monitorIndex: inf.index,
+        rect: { x: r.x, y: r.y, w: r.w, h: r.h },
+        pngBase64,
+      });
+    } catch (e) {
+      console.error("[miaojie] pin 失败:", e);
+      setBusy(false);
+    }
+  }, []);
+
+  const copyColor = useCallback((hex: string) => {
+    void invoke("copy_text", { text: hex });
+    setToast(`已复制 ${hex}`);
+    window.setTimeout(() => setToast(null), 1200);
+  }, []);
+
+  const doOcr = useCallback(async () => {
+    const r = rectRef.current;
+    const inf = infoRef.current;
+    if (!r || !inf || busyRef.current || r.w < 1 || r.h < 1) return;
+    setBusy(true);
+    setToast("识别中…");
+    try {
+      let pngBase64: string | null = null;
+      const shp = shapesRef.current;
+      if (shp.length > 0 && imgRef.current) {
+        pngBase64 = await exportSelection({
+          frozen: imgRef.current,
+          mosaicCanvas: mosaicRef.current?.canvas ?? null,
+          sel: r,
+          shapes: shp,
+          scaleFactor: inf.scaleFactor,
+        });
+      }
+      const text = await invoke<string>("ocr_capture", {
+        monitorIndex: inf.index,
+        rect: { x: r.x, y: r.y, w: r.w, h: r.h },
+        pngBase64,
+      });
+      const isQr = text.startsWith("QR\t");
+      const preview = (isQr ? text.slice(3) : text)
+        .replace(/\n+/g, " ")
+        .slice(0, 60);
+      setToast(`${isQr ? "二维码" : "文字"}已复制:${preview}${preview.length >= 60 ? "…" : ""}`);
+      window.setTimeout(() => setToast(null), 2600);
+    } catch (e) {
+      setToast(String(e));
+      window.setTimeout(() => setToast(null), 2000);
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const findWindow = (mx: number, my: number): Rect | null =>
+    windowsRef.current.find((w) => inRect(mx, my, w)) ?? null;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -454,7 +561,9 @@ export default function OverlayApp() {
       case "sel-new": {
         const r = rectRef.current;
         if (!r || (r.w < 4 && r.h < 4)) {
-          setRect({ x: 0, y: 0, w: inf.width, h: inf.height });
+          // 单击:优先吸附悬停窗口,否则全屏
+          const hw = findWindow(e.clientX, e.clientY);
+          setRect(hw ?? { x: 0, y: 0, w: inf.width, h: inf.height });
         }
         setPhase("selected");
         break;
@@ -539,6 +648,8 @@ export default function OverlayApp() {
 
   const sel = phase !== "idle" && rect ? rect : null;
   const crosshair = !passive && phase !== "selected" && mouse;
+  const hoverWin =
+    phase === "idle" && !passive && mouse ? findWindow(mouse.x, mouse.y) : null;
   const editingText = textEdit != null;
   const visibleShapes = editingText && textEdit?.editingId
     ? shapes.filter((s) => s.id !== textEdit.editingId)
@@ -563,12 +674,40 @@ export default function OverlayApp() {
       <img
         ref={imgRef}
         src={convertFileSrc(info.imagePath)}
+        crossOrigin="anonymous"
         onLoad={onImgLoad}
         className="pointer-events-none absolute inset-0 h-full w-full"
         draggable={false}
         alt=""
       />
-      {!sel && <div className="pointer-events-none absolute inset-0 bg-black/40" />}
+      {!sel && !hoverWin && (
+        <div className="pointer-events-none absolute inset-0 bg-black/40" />
+      )}
+      {!sel && hoverWin && (
+        <div
+          className="pointer-events-none absolute"
+          style={{
+            left: hoverWin.x,
+            top: hoverWin.y,
+            width: hoverWin.w,
+            height: hoverWin.h,
+            boxShadow: "0 0 0 100000px rgba(0,0,0,0.4)",
+            outline: `2px solid ${ACCENT}`,
+            outlineOffset: -1,
+          }}
+        />
+      )}
+      {!sel && hoverWin && (
+        <div
+          className="pointer-events-none absolute rounded bg-black/70 px-2 py-0.5 font-mono text-xs text-white/95 backdrop-blur"
+          style={{
+            left: clamp(hoverWin.x, 4, info.width - 90),
+            top: hoverWin.y >= 28 ? hoverWin.y - 24 : hoverWin.y + 6,
+          }}
+        >
+          {Math.round(hoverWin.w)} × {Math.round(hoverWin.h)} · 单击截取此窗口
+        </div>
+      )}
       {sel && (
         <div
           className="pointer-events-none absolute"
@@ -630,7 +769,19 @@ export default function OverlayApp() {
             className="pointer-events-none absolute bg-white/70"
             style={{ top: mouse.y, left: 0, height: 1, width: "100%" }}
           />
+          <Magnifier
+            img={imgRef.current}
+            info={info}
+            x={mouse.x}
+            y={mouse.y}
+            onCopyColor={copyColor}
+          />
         </>
+      )}
+      {toast && (
+        <div className="pointer-events-none absolute left-1/2 top-16 -translate-x-1/2 rounded-full bg-black/75 px-4 py-1.5 text-[13px] text-white backdrop-blur">
+          {toast}
+        </div>
       )}
       {editingText && textEdit && (
         <TextInput
@@ -662,6 +813,8 @@ export default function OverlayApp() {
           onStyle={setStyle}
           onUndo={undo}
           onRedo={redo}
+          onPin={() => void doPin()}
+          onOcr={() => void doOcr()}
           onCancel={() => void invoke("cancel_capture")}
           onSave={() => void doFinish("save")}
           onCopy={() => void doFinish("copy")}

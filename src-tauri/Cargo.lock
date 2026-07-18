@@ -2775,6 +2775,8 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "cocoa",
+ "core-foundation",
+ "core-graphics 0.24.0",
  "image",
  "serde",
  "serde_json",
