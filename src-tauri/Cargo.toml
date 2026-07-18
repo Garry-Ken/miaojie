@@ -1,0 +1,37 @@
+[package]
+name = "miaojie"
+version = "0.1.0"
+description = "妙截 · macOS 截屏 + 标注工具"
+authors = ["Garry"]
+edition = "2021"
+
+[lib]
+name = "miaojie_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png", "protocol-asset"] }
+tauri-plugin-store = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-clipboard-manager = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = "0.4"
+base64 = "0.22"
+xcap = "0.9"
+image = "0.25"
+
+# macOS:抬高遮罩窗 NSWindow 层级(break-bell 已验证模式)
+[target.'cfg(target_os = "macos")'.dependencies]
+cocoa = "0.26"
+
+[profile.dev]
+strip = "debuginfo"
+
+[profile.release]
+strip = true

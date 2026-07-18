@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>LSUIElement</key>
+  <true/>
+  <key>CFBundleDisplayName</key>
+  <string>妙截</string>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>妙截需要「屏幕录制」权限才能截取屏幕画面。截图仅保存在本机,不会上传。</string>
+</dict>
+</plist>
