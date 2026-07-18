@@ -62,8 +62,28 @@ extern "C" {
     fn CGRequestScreenCaptureAccess() -> bool;
 }
 
+static PERM_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// macOS 15 上 CGPreflightScreenCaptureAccess 可能与 ScreenCaptureKit
+/// 的实际权限状态不同步(误报 false),preflight 失败时实际试抓一帧判定。
 pub fn has_screen_permission() -> bool {
-    unsafe { CGPreflightScreenCaptureAccess() }
+    use std::sync::atomic::Ordering;
+    if PERM_OK.load(Ordering::Relaxed) {
+        return true;
+    }
+    let ok = unsafe { CGPreflightScreenCaptureAccess() } || capture_probe();
+    if ok {
+        PERM_OK.store(true, Ordering::Relaxed);
+    }
+    ok
+}
+
+fn capture_probe() -> bool {
+    xcap::Monitor::all()
+        .ok()
+        .and_then(|ms| ms.into_iter().next())
+        .and_then(|m| m.capture_image().ok())
+        .is_some()
 }
 
 #[tauri::command]
@@ -102,6 +122,17 @@ pub fn cancel_capture(app: AppHandle) {
 
 fn temp_dir() -> PathBuf {
     std::env::temp_dir().join("miaojie")
+}
+
+/// debug 用:无视预检直接尝试抓屏,促使 TCC 注册本 app(macOS 15 上
+/// CGRequestScreenCaptureAccess 可能被限流不弹条目)
+#[cfg(debug_assertions)]
+pub fn force_grab_for_registration(_app: &AppHandle) {
+    dlog("force: 绕过预检直接抓屏(触发 TCC 注册)");
+    match grab_all() {
+        Ok(v) => dlog(&format!("force: 竟然抓成功了 {} 屏", v.len())),
+        Err(e) => dlog(&format!("force: 抓屏失败(预期): {e}")),
+    }
 }
 
 pub fn trigger_capture_delayed(app: &AppHandle, delay_ms: u64) {

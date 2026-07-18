@@ -92,8 +92,16 @@ fn spawn_trigger_watcher(app: &AppHandle) {
     std::thread::spawn(move || loop {
         let p = std::env::temp_dir().join("miaojie-trigger");
         if p.exists() {
+            let force = std::fs::read_to_string(&p)
+                .map(|s| s.trim() == "force")
+                .unwrap_or(false);
             let _ = std::fs::remove_file(&p);
-            capture::trigger_capture_delayed(&app, 0);
+            if force {
+                // 绕过预检直接抓屏:失败也会促使 TCC 注册本 app
+                capture::force_grab_for_registration(&app);
+            } else {
+                capture::trigger_capture_delayed(&app, 0);
+            }
         }
         std::thread::sleep(std::time::Duration::from_millis(300));
     });
@@ -139,9 +147,17 @@ pub fn run() {
         .manage(capture::CaptureSession::default())
         .setup(|app| {
             // 菜单栏常驻:无 Dock 图标、无应用菜单(plist 的 LSUIElement 会被
-            // tauri 默认的 Regular 策略覆盖,必须运行时显式设置)
+            // tauri 默认的 Regular 策略覆盖,必须运行时显式设置)。
+            // Accessory 同时保证唤起遮罩不激活 app、不切换 Space、不打扰当前应用。
+            // MIAOJIE_REGULAR=1 保留 Dock 图标供 UI 自动化验证,仅 debug 构建生效。
             #[cfg(target_os = "macos")]
-            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            {
+                let keep_regular =
+                    cfg!(debug_assertions) && std::env::var("MIAOJIE_REGULAR").is_ok();
+                if !keep_regular {
+                    app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+                }
+            }
             {
                 use tauri_plugin_global_shortcut::{
                     Builder as GsBuilder, GlobalShortcutExt, ShortcutState,

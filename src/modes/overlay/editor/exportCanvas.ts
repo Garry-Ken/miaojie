@@ -99,14 +99,32 @@ function drawShape(ctx: CanvasRenderingContext2D, s: Shape) {
   ctx.restore();
 }
 
-/** 合成导出:冻结帧裁剪 + 马赛克层 + 标注层,输出物理像素 PNG 的 base64 */
-export async function exportSelection(opts: {
+export interface ComposeOpts {
   frozen: HTMLImageElement;
   mosaicCanvas: HTMLCanvasElement | null;
   sel: Rect;
   shapes: Shape[];
   scaleFactor: number;
-}): Promise<string> {
+}
+
+async function canvasToBase64(cv: HTMLCanvasElement): Promise<string> {
+  const blob = await new Promise<Blob>((resolve, reject) =>
+    cv.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error("toBlob 失败"))),
+      "image/png",
+    ),
+  );
+  const dataURL = await new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result as string);
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+  return dataURL.slice(dataURL.indexOf(",") + 1);
+}
+
+/** 合成成品 canvas:冻结帧裁剪 + 马赛克层 + 标注层(物理像素) */
+function renderComposite(opts: ComposeOpts): HTMLCanvasElement {
   const { frozen, mosaicCanvas, sel, shapes, scaleFactor: sf } = opts;
   const W = Math.max(1, Math.round(sel.w * sf));
   const H = Math.max(1, Math.round(sel.h * sf));
@@ -151,18 +169,44 @@ export async function exportSelection(opts: {
   ctx.setTransform(sf, 0, 0, sf, -sel.x * sf, -sel.y * sf);
   for (const s of shapes) drawShape(ctx, s);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+  return out;
+}
 
-  const blob = await new Promise<Blob>((resolve, reject) =>
-    out.toBlob(
-      (b) => (b ? resolve(b) : reject(new Error("toBlob 失败"))),
-      "image/png",
-    ),
-  );
-  const dataURL = await new Promise<string>((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(r.result as string);
-    r.onerror = () => reject(r.error);
-    r.readAsDataURL(blob);
-  });
-  return dataURL.slice(dataURL.indexOf(",") + 1);
+/** 导出成品 PNG base64 */
+export async function exportSelection(opts: ComposeOpts): Promise<string> {
+  return canvasToBase64(renderComposite(opts));
+}
+
+/** 美化导出:渐变背景 + 内容圆角 + 阴影,适合直接发社媒 */
+export async function exportBeautified(opts: ComposeOpts): Promise<string> {
+  const sf = opts.scaleFactor;
+  const inner = renderComposite(opts);
+  const W = inner.width;
+  const H = inner.height;
+  const pad = Math.round(Math.max(48, Math.min(W, H) * 0.09));
+  const r = Math.round(18 * sf);
+  const out = document.createElement("canvas");
+  out.width = W + pad * 2;
+  out.height = H + pad * 2;
+  const ctx = out.getContext("2d")!;
+  const g = ctx.createLinearGradient(0, 0, out.width, out.height);
+  g.addColorStop(0, "#5B8DEF");
+  g.addColorStop(0.5, "#7B6CF6");
+  g.addColorStop(1, "#B96CE4");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, out.width, out.height);
+  ctx.save();
+  ctx.shadowColor = "rgba(20,20,50,0.45)";
+  ctx.shadowBlur = 36 * sf;
+  ctx.shadowOffsetY = 10 * sf;
+  ctx.beginPath();
+  ctx.roundRect(pad, pad, W, H, r);
+  ctx.fillStyle = "#fff";
+  ctx.fill();
+  ctx.restore();
+  ctx.beginPath();
+  ctx.roundRect(pad, pad, W, H, r);
+  ctx.clip();
+  ctx.drawImage(inner, pad, pad);
+  return canvasToBase64(out);
 }

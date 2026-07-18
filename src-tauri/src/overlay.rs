@@ -10,8 +10,17 @@ fn raise_above_everything(win: &tauri::WebviewWindow) {
     use cocoa::base::id;
     if let Ok(ns) = win.ns_window() {
         let ns = ns as id;
+        // MIAOJIE_WINLEVEL 供 UI 自动化验证降层级用,仅 debug 构建生效
+        let level: i64 = if cfg!(debug_assertions) {
+            std::env::var("MIAOJIE_WINLEVEL")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(25)
+        } else {
+            25
+        };
         unsafe {
-            ns.setLevel_(25); // NSStatusWindowLevel,高于菜单栏与 Dock
+            ns.setLevel_(level); // 默认 25 = NSStatusWindowLevel,高于菜单栏与 Dock
             let behavior = NSWindowCollectionBehavior::NSWindowCollectionBehaviorCanJoinAllSpaces
                 | NSWindowCollectionBehavior::NSWindowCollectionBehaviorFullScreenAuxiliary
                 | NSWindowCollectionBehavior::NSWindowCollectionBehaviorStationary;

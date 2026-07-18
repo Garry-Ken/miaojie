@@ -113,12 +113,13 @@ export default function EditToolbar(props: {
   onRedo: () => void;
   onPin: () => void;
   onOcr: () => void;
+  onBeautify: () => void;
   onCancel: () => void;
   onSave: () => void;
   onCopy: () => void;
 }) {
   const { rect, winW, winH, tool, style, busy } = props;
-  const BAR_W = 554;
+  const BAR_W = 586;
   const BAR_H = 40;
   const SUB_H = tool ? 36 : 0;
   const GAP = 8;
@@ -200,6 +201,15 @@ export default function EditToolbar(props: {
               d="M2.5 5V3.5a1 1 0 011-1H5M11 2.5h2.5a1 1 0 011 1V5M14.5 11v2.5a1 1 0 01-1 1H11M5 14.5H3.5a1 1 0 01-1-1V11M5.2 10.5L8 5.5l2.8 5M6.2 9h3.6"
               strokeWidth="1.4"
               strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </IconBtn>
+        <IconBtn title="美化并复制(渐变背景+圆角阴影)" disabled={busy} onClick={props.onBeautify}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor">
+            <path
+              d="M9 2.8l.9 2.3 2.3.9-2.3.9L9 9.2 8.1 6.9 5.8 6l2.3-.9L9 2.8zM3.8 9.2l.6 1.5 1.5.6-1.5.6-.6 1.5-.6-1.5-1.5-.6 1.5-.6.6-1.5zM12.5 10.5l.5 1.2 1.2.5-1.2.5-.5 1.2-.5-1.2-1.2-.5 1.2-.5.5-1.2z"
+              strokeWidth="1.2"
               strokeLinejoin="round"
             />
           </svg>

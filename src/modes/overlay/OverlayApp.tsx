@@ -14,7 +14,7 @@ import Magnifier from "./Magnifier";
 import EditLayer, { makeMosaic } from "./editor/EditLayer";
 import EditToolbar from "./editor/EditToolbar";
 import TextInput from "./editor/TextInput";
-import { exportSelection } from "./editor/exportCanvas";
+import { exportBeautified, exportSelection } from "./editor/exportCanvas";
 import {
   clampPoint,
   defaultStyle,
@@ -279,6 +279,32 @@ export default function OverlayApp() {
     void invoke("copy_text", { text: hex });
     setToast(`已复制 ${hex}`);
     window.setTimeout(() => setToast(null), 1200);
+  }, []);
+
+  const doBeautify = useCallback(async () => {
+    const r = rectRef.current;
+    const inf = infoRef.current;
+    if (!r || !inf || busyRef.current || r.w < 1 || r.h < 1 || !imgRef.current)
+      return;
+    setBusy(true);
+    try {
+      const pngBase64 = await exportBeautified({
+        frozen: imgRef.current,
+        mosaicCanvas: mosaicRef.current?.canvas ?? null,
+        sel: r,
+        shapes: shapesRef.current,
+        scaleFactor: inf.scaleFactor,
+      });
+      await invoke("finish_capture", {
+        monitorIndex: inf.index,
+        rect: { x: r.x, y: r.y, w: r.w, h: r.h },
+        action: "copy",
+        pngBase64,
+      });
+    } catch (e) {
+      console.error("[miaojie] 美化导出失败:", e);
+      setBusy(false);
+    }
   }, []);
 
   const doOcr = useCallback(async () => {
@@ -815,6 +841,7 @@ export default function OverlayApp() {
           onRedo={redo}
           onPin={() => void doPin()}
           onOcr={() => void doOcr()}
+          onBeautify={() => void doBeautify()}
           onCancel={() => void invoke("cancel_capture")}
           onSave={() => void doFinish("save")}
           onCopy={() => void doFinish("copy")}
