@@ -5,7 +5,7 @@
   "identifier": "com.garry.miaojie",
   "build": {
     "beforeDevCommand": "pnpm dev",
-    "devUrl": "http://localhost:5202",
+    "devUrl": "http://localhost:5203",
     "beforeBuildCommand": "pnpm build",
     "frontendDist": "../dist"
   },

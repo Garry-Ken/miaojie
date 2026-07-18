@@ -37,7 +37,7 @@
 
 ```bash
 pnpm install
-pnpm tauri dev          # 开发(端口 5202)
+pnpm tauri dev          # 开发(端口 5203)
 pnpm test               # 编辑器几何逻辑单测
 pnpm tauri build        # 打包 dmg
 ```
